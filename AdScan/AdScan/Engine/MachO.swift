@@ -233,7 +233,7 @@ enum MachOParser {
 
     private static func isValidClassName(_ bytes: [UInt8]) -> Bool {
         guard let first = bytes.first else { return false }
-        let firstScalar = UnicodeScalar(Int(first))
+        let firstScalar = UnicodeScalar(first)
         guard firstScalar.properties.isAlphabetic || first == 95 else { return false }
         for byte in bytes {
             let isAlpha = (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
@@ -249,7 +249,6 @@ enum MachOParser {
                                           reader: ByteReader,
                                           littleEndian: Bool) -> [String] {
         func u64(_ offset: Int) -> UInt64? { littleEndian ? reader.u64LE(offset) : reader.u64BE(offset) }
-        func u32(_ offset: Int) -> UInt32? { littleEndian ? reader.u32LE(offset) : reader.u32BE(offset) }
         func fileOffset(forVM vm: UInt64) -> Int? {
             for segment in segments {
                 if vm >= segment.vmaddr {
