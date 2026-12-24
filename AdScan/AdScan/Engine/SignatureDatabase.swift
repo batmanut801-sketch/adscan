@@ -10,24 +10,71 @@ struct SDKSignature: Decodable {
     let classPrefixes: [String]?
     let classNames: [String]?
     let strings: [String]?
+    var domains: [String]?
 
     var frameworkList: [String] { frameworks ?? [] }
     var libraryList: [String] { libraries ?? [] }
     var prefixList: [String] { classPrefixes ?? [] }
     var classNameList: [String] { classNames ?? [] }
     var stringList: [String] { strings ?? [] }
+    var domainList: [String] { (domains ?? []).map { $0.lowercased() } }
 }
 
 struct SignatureDatabase: Decodable {
     let version: Int
     let sdks: [SDKSignature]
 
+    /// Known tracker domains for every built-in SDK signature.
+    static let sdkDomains: [String: [String]] = [
+        "google-mobile-ads": ["doubleclick.net", "googlesyndication.com", "googleadservices.com", "googletagservices.com", "googleads.g.doubleclick.net", "2mdn.net"],
+        "google-ima": ["imasdk.googleapis.com", "doubleclick.net", "googlesyndication.com"],
+        "fb-audience-network": ["an.facebook.com", "facebook.com", "facebook.net"],
+        "facebook-sdk": ["graph.facebook.com", "connect.facebook.net", "facebook.com"],
+        "applovin": ["applovin.com", "applvn.com"],
+        "unity-ads": ["unityads.unity3d.com", "unity3d.com"],
+        "ironsource-levelplay": ["ironsrc.mobi", "supersonicads.com", "levelplay.com"],
+        "vungle": ["vungle.com"],
+        "chartboost": ["chartboost.com"],
+        "tapjoy": ["tapjoy.com"],
+        "mintegral": ["mintegral.com", "mintegral.net"],
+        "pangle": ["pangleglobal.com", "csjplatform.com", "pangle.io"],
+        "inmobi": ["inmobi.com"],
+        "criteo": ["criteo.com", "criteo.net"],
+        "amazon-ads": ["amazon-adsystem.com", "mads.amazon.com", "aps.amazon.com"],
+        "firebase-analytics": ["app-measurement.com", "firebaseinstallations.googleapis.com", "firebaselogging.googleapis.com", "firebaseremoteconfig.googleapis.com"],
+        "google-analytics": ["google-analytics.com", "googletagmanager.com", "doubleclick.net"],
+        "mixpanel": ["mixpanel.com"],
+        "amplitude": ["amplitude.com"],
+        "flurry": ["flurry.com"],
+        "adjust": ["adjust.com", "adjust.io"],
+        "appsflyer": ["appsflyer.com", "appsflyersdk.com"],
+        "branch": ["branch.io", "app.link"],
+        "kochava": ["kochava.com"],
+        "segment": ["segment.io", "segment.com"],
+        "sentry": ["sentry.io"],
+        "firebase-crashlytics": ["crashlytics.com", "firebase-settings.crashlytics.com", "crashlyticsreports-pa.googleapis.com"],
+        "bugsnag": ["bugsnag.com", "notify.bugsnag.com"],
+        "datadog": ["datadoghq.com", "datadoghq.eu"],
+        "onesignal": ["onesignal.com", "api.onesignal.com"]
+    ]
+
     static func load() throws -> SignatureDatabase {
         guard let url = Bundle.main.url(forResource: "signatures", withExtension: "json") else {
             throw DatabaseError.missing
         }
+        return try load(from: url)
+    }
+
+    static func load(from url: URL) throws -> SignatureDatabase {
         let data = try Data(contentsOf: url)
-        return try JSONDecoder().decode(SignatureDatabase.self, from: data)
+        let database = try JSONDecoder().decode(SignatureDatabase.self, from: data)
+        var sdks = database.sdks
+        for index in sdks.indices {
+            if let domains = sdkDomains[sdks[index].id], !domains.isEmpty {
+                sdks[index].domains = domains
+            }
+        }
+        return SignatureDatabase(version: database.version, sdks: sdks)
     }
 }
 
@@ -137,7 +184,6 @@ enum SDKMatcher {
                       classNames: [String],
                       stringsBlob: Data) -> [SDKMatch] {
         let lowercaseBlob = makeLowercase(stringsBlob)
-        let classSet = Set(classNames.map { $0.lowercased() })
         let foldersLower = frameworkFolders.map { ($0, $0.lowercased()) }
 
         var matches: [SDKMatch] = []
@@ -178,7 +224,7 @@ enum SDKMatcher {
             var classHits = 0
             for name in classNames {
                 if classHits >= 4 { break }
-                if classSet.contains(name.lowercased()) || exactNames.contains(name.lowercased()) || prefixes.contains(where: { name.hasPrefix($0) }) {
+                if classMatchesClassName(name, exactNames: exactNames, prefixes: prefixes) {
                     addEvidence("class", name)
                     classHits += 1
                 }
@@ -209,6 +255,41 @@ enum SDKMatcher {
             return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }
         return matches
+    }
+
+    /// Accepts only real SDK class names: an exact known class name or a clear SDK
+    /// class prefix on the type name. Generic Swift bindings and module wrapper names
+    /// are ignored so unrelated app classes do not create fake SDK matches.
+    private static func classMatchesClassName(_ raw: String, exactNames: Set<String>, prefixes: [String]) -> Bool {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !isWrapperClassName(name) else { return false }
+        let typeName = name.split(separator: ".").last.map(String.init) ?? name
+        let lowerName = name.lowercased()
+        let lowerType = typeName.lowercased()
+        if exactNames.contains(lowerName) || exactNames.contains(lowerType) { return true }
+        for prefix in prefixes where !prefix.isEmpty {
+            if typeName == prefix { return true }
+            if typeName.hasPrefix(prefix) {
+                if let next = typeName.dropFirst(prefix.count).first {
+                    if next.isUppercase || next.isNumber || next == "_" { return true }
+                }
+            }
+        }
+        return false
+    }
+
+    private static func isWrapperClassName(_ raw: String) -> Bool {
+        let lower = raw.lowercased()
+        let markers = ["bindingsmodule", "bindings", "srlbuiltin", "loadhook", "generatedswift", "swiftbindings", "objcbindings", "swiftmodule"]
+        for marker in markers where lower.contains(marker) { return true }
+        let typeName = raw.split(separator: ".").last.map(String.init) ?? raw
+        let segments = typeName.split(separator: "_").map { $0.lowercased() }
+        if segments.count >= 2 {
+            let wrappers: Set<String> = ["bindings", "bindingsmodule", "loadhook", "module", "generated", "wrapper", "srl", "srlbuiltinbindingsmodule", "srlbindingsmodule"]
+            for segment in segments where wrappers.contains(segment) { return true }
+            if segments.count >= 3 && typeName.count >= 36 { return true }
+        }
+        return false
     }
 
     private static func libraryMatches(linked: LinkedLibrary, target: String) -> Bool {

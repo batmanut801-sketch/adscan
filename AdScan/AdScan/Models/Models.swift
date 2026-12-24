@@ -54,14 +54,19 @@ struct DomainFinding: Codable, Hashable, Identifiable, Sendable {
     let category: SDKCategory
     let count: Int
     let matchedDomain: String?
+    /// "sdk" when the domain comes from a matched SDK signature; nil or "scan" for file hits.
+    let source: String?
 
-    init(domain: String, company: String, category: SDKCategory, count: Int, matchedDomain: String? = nil) {
+    init(domain: String, company: String, category: SDKCategory, count: Int, matchedDomain: String? = nil, source: String? = nil) {
         self.domain = domain
         self.company = company
         self.category = category
         self.count = count
         self.matchedDomain = matchedDomain
+        self.source = source
     }
+
+    var isFromSDKMatch: Bool { source == "sdk" }
 
     var id: String { domain }
 }
