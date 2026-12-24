@@ -58,8 +58,8 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath build/AdScan.xcarchive \
             -derivedDataPath build/DerivedData \
-            MARKETING_VERSION="1.0.6" \
-            CURRENT_PROJECT_VERSION="7" \
+            MARKETING_VERSION="1.0.7" \
+            CURRENT_PROJECT_VERSION="8" \
             TARGETED_DEVICE_FAMILY="1" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -125,16 +125,16 @@ jobs:
           path: AdScan.ipa
           if-no-files-found: error
 
-      - name: Publish release ipa-7
+      - name: Publish release ipa-8
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          NOTES="Unsigned AdScan IPA (iOS 17+, arm64), version 1.0.6 (build 7), bundle id com.frankie.adscan, from run ${{ github.run_id }}. Changes: new AppIcon, a coral-orange to deep-red gradient with a charcoal radar scope and a white shield with a check mark. All scan, export, picker and log behavior is the same as ipa-6."
-          if gh release view ipa-7 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload ipa-7 AdScan.ipa --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit ipa-7 --repo "$GITHUB_REPOSITORY" --title "ipa-7" --notes "$NOTES"
+          NOTES="Unsigned AdScan IPA (iOS 17+, arm64), version 1.0.7 (build 8), bundle id com.frankie.adscan, from run ${{ github.run_id }}. Changes: a support note on the main screen with a tappable Venmo link. All scan, export, picker, icon and log behavior is the same as ipa-7."
+          if gh release view ipa-8 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload ipa-8 AdScan.ipa --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit ipa-8 --repo "$GITHUB_REPOSITORY" --title "ipa-8" --notes "$NOTES"
           else
-            gh release create ipa-7 AdScan.ipa --repo "$GITHUB_REPOSITORY" --title "ipa-7" --notes "$NOTES"
+            gh release create ipa-8 AdScan.ipa --repo "$GITHUB_REPOSITORY" --title "ipa-8" --notes "$NOTES"
           fi

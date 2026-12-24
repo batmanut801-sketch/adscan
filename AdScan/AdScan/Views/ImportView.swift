@@ -59,6 +59,9 @@ struct ImportView: View {
                     }
                 }
 
+                supportCard
+                    .adscanRow()
+
                 footerNote
                     .adscanRow()
             }
@@ -189,6 +192,20 @@ struct ImportView: View {
                     }
                     .font(.footnote.weight(.semibold))
                 }
+            }
+        }
+    }
+
+    private var supportCard: some View {
+        Card {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "heart.fill")
+                    .foregroundStyle(.pink)
+                    .font(.title3)
+                Text("I'm here helping the community and would appreciate your help. Venmo me at [https://venmo.com/u/Frank-Contreras-80](https://venmo.com/u/Frank-Contreras-80)")
+                    .font(.footnote)
+                    .tint(.indigo)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

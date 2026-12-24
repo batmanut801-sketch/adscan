@@ -50,3 +50,5 @@ The single workflow `.github/workflows/build.yml` runs on pushes to `main` and o
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+I'm here helping the community and would appreciate your help. Venmo me at [https://venmo.com/u/Frank-Contreras-80](https://venmo.com/u/Frank-Contreras-80)
