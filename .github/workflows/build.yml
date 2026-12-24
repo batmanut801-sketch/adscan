@@ -1,0 +1,110 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Generate app icon
+        run: python3 samples/make_icon.py AdScan/AdScan/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+
+      - name: Archive app
+        working-directory: AdScan
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project AdScan.xcodeproj \
+            -scheme AdScan \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/AdScan.xcarchive \
+            -derivedDataPath build/DerivedData \
+            MARKETING_VERSION="1.0.0" \
+            CURRENT_PROJECT_VERSION="1" \
+            TARGETED_DEVICE_FAMILY="1" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO \
+            archive 2>&1 | tee xcodebuild.log | tail -120
+
+      - name: Show build result
+        if: always()
+        working-directory: AdScan
+        run: |
+          grep -n -E "error:|BUILD FAILED|ARCHIVE FAILED|ARCHIVE SUCCEEDED" xcodebuild.log | head -160 || echo "no matching lines"
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP="AdScan/build/AdScan.xcarchive/Products/Applications/AdScan.app"
+          if [ ! -d "$APP" ]; then
+            echo "App not found at $APP"
+            find AdScan/build -maxdepth 5 -name "*.app" -o -name "*.xcarchive" || true
+            exit 1
+          fi
+          rm -rf Payload AdScan.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry AdScan.ipa Payload/
+          echo "Bundle id:"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          echo "App version:"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist"
+          echo "Bundled resources:"
+          ls -1 "$APP" | grep -E "signatures.json|tracker_domains.json"
+          echo "IPA contents:"
+          unzip -l AdScan.ipa | head -30
+          echo "Binary architecture:"
+          file "Payload/AdScan.app/AdScan"
+          lipo -archs "Payload/AdScan.app/AdScan" || true
+          ls -lh AdScan.ipa
+
+      - name: Verify unsigned IPA
+        run: |
+          set -euo pipefail
+          rm -rf verify && mkdir verify && cd verify
+          unzip -q ../AdScan.ipa
+          test -f Payload/AdScan.app/Info.plist
+          test -f Payload/AdScan.app/AdScan
+          test -f Payload/AdScan.app/signatures.json
+          test -f Payload/AdScan.app/tracker_domains.json
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/AdScan.app/Info.plist)
+          echo "Found bundle id: $BUNDLE_ID"
+          test "$BUNDLE_ID" = "com.frankie.adscan"
+          echo "IPA is valid and unsigned."
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AdScan-ipa
+          path: AdScan.ipa
+          if-no-files-found: error
+
+      - name: Publish release ipa-1
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          NOTES="Unsigned AdScan IPA (iOS 17+, arm64), version 1.0.0 (build 1), bundle id com.frankie.adscan, from run ${{ github.run_id }}. Static on-device IPA scanner for ad and analytics SDKs and tracker domains."
+          if gh release view ipa-1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload ipa-1 AdScan.ipa --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit ipa-1 --repo "$GITHUB_REPOSITORY" --title "ipa-1" --notes "$NOTES"
+          else
+            gh release create ipa-1 AdScan.ipa --repo "$GITHUB_REPOSITORY" --title "ipa-1" --notes "$NOTES"
+          fi
