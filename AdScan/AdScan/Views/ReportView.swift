@@ -4,8 +4,11 @@ import UIKit
 struct ReportView: View {
     let report: ScanReport
 
+    @EnvironmentObject private var store: ScanStore
+    @Environment(\.dismiss) private var dismiss
     @State private var exportMessage = ""
     @State private var showExportAlert = false
+    @State private var showDeleteConfirm = false
     @State private var copiedKey: String?
 
     var body: some View {
@@ -26,6 +29,16 @@ struct ReportView: View {
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .navigationTitle(report.appName)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(role: .destructive) {
+                    showDeleteConfirm = true
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .accessibilityLabel("Delete scan")
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             exportBar
         }
@@ -33,6 +46,15 @@ struct ReportView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(exportMessage)
+        }
+        .confirmationDialog("Delete this scan?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+            Button("Delete scan and IPA copy", role: .destructive) {
+                store.deleteScan(report)
+                dismiss()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes the scan record and the stored IPA copy from AdScan. This cannot be undone.")
         }
     }
 
@@ -186,7 +208,7 @@ struct ReportView: View {
     private var domainsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .bottom) {
-                SectionTitle(title: "Tracker domains", subtitle: "Known trackers found in strings and plists.")
+                SectionTitle(title: "Tracker domains", subtitle: "Known trackers found in strings, plists and resources.")
                 if !report.domains.isEmpty {
                     Button {
                         copy(report.exportableDomains.joined(separator: "\n"), key: "all-domains")
@@ -202,7 +224,7 @@ struct ReportView: View {
             if report.domains.isEmpty {
                 Card {
                     EmptyStateView(title: "No known tracker domains found",
-                                   message: report.binaryEncrypted ? "Strings in the encrypted binary could not be read." : "No domains matched the built-in tracker list.",
+                                   message: report.binaryEncrypted ? "Strings in the encrypted binary could not be read. Resources and plists were also checked." : "No domains matched the built-in tracker list.",
                                    systemImage: "globe")
                 }
             }
@@ -293,7 +315,7 @@ struct ReportView: View {
                                     .font(.footnote.weight(.medium))
                                     .textSelection(.enabled)
                                     .fixedSize(horizontal: false, vertical: true)
-                                Text("\(finding.company) - found \(finding.count)x")
+                                Text(domainSubtitle(finding))
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
@@ -310,6 +332,14 @@ struct ReportView: View {
                 }
             }
         }
+    }
+
+    private func domainSubtitle(_ finding: DomainFinding) -> String {
+        var text = "\(finding.company) - found \(finding.count)x"
+        if let matched = finding.matchedDomain, matched != finding.domain {
+            text += " - matched \(matched)"
+        }
+        return text
     }
 
     private func copy(_ text: String, key: String) {
@@ -557,7 +587,7 @@ struct ReportView: View {
         }
         do {
             let url = try DomainExporter.export(report: report)
-            exportMessage = "Saved \(url.lastPathComponent) to On My iPhone > AdScan. Open Files to import it into AdGuard DNS. It has \(report.exportableDomains.count) domains, one per line. Other third-party domains are not included."
+            exportMessage = "Saved \(url.lastPathComponent) to On My iPhone > AdScan. Open Files to import it into AdGuard DNS. It has \(report.exportableDomains.count) tracker domains (ads, analytics and others), one per line. Other third-party domains are not included."
         } catch {
             ScanLog.log("Export failed: \(error.localizedDescription)")
             exportMessage = "Could not save the file. \(error.localizedDescription)"
