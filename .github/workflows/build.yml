@@ -20,6 +20,32 @@ jobs:
       - name: Generate app icon
         run: python3 samples/make_icon.py AdScan/AdScan/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 
+      - name: Test SDK and domain mapping
+        run: |
+          set -euo pipefail
+          swiftc -O -parse-as-library \
+            AdScan/AdScan/Engine/ByteReader.swift \
+            AdScan/AdScan/Engine/ZipArchive.swift \
+            AdScan/AdScan/Engine/MachO.swift \
+            AdScan/AdScan/Engine/StringsExtractor.swift \
+            AdScan/AdScan/Engine/DomainExtractor.swift \
+            AdScan/AdScan/Engine/PlistHelpers.swift \
+            AdScan/AdScan/Engine/SignatureDatabase.swift \
+            AdScan/AdScan/Models/Models.swift \
+            samples/EngineTests.swift \
+            -o /tmp/adscan-engine-tests
+          /tmp/adscan-engine-tests AdScan/AdScan/Resources/signatures.json AdScan/AdScan/Resources/tracker_domains.json
+
+      - name: Test domain extraction on a real IPA
+        run: |
+          set -euo pipefail
+          URL="https://github.com/LiveContainer/LiveContainer/releases/download/3.8.0/LiveContainer.ipa"
+          if curl -fsSL --max-time 120 -o /tmp/test.ipa "$URL" && [ -s /tmp/test.ipa ]; then
+            /tmp/adscan-engine-tests AdScan/AdScan/Resources/signatures.json AdScan/AdScan/Resources/tracker_domains.json /tmp/test.ipa
+          else
+            echo "::warning::Could not download the open-source test IPA; skipped the real IPA domain test."
+          fi
+
       - name: Archive app
         working-directory: AdScan
         run: |
@@ -32,8 +58,8 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath build/AdScan.xcarchive \
             -derivedDataPath build/DerivedData \
-            MARKETING_VERSION="1.0.2" \
-            CURRENT_PROJECT_VERSION="3" \
+            MARKETING_VERSION="1.0.3" \
+            CURRENT_PROJECT_VERSION="4" \
             TARGETED_DEVICE_FAMILY="1" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -99,16 +125,16 @@ jobs:
           path: AdScan.ipa
           if-no-files-found: error
 
-      - name: Publish release ipa-3
+      - name: Publish release ipa-4
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          NOTES="Unsigned AdScan IPA (iOS 17+, arm64), version 1.0.2 (build 3), bundle id com.frankie.adscan, from run ${{ github.run_id }}. Fix: domain scan now reads binary strings, plists and JSON/JS/text resources, matches tracker subdomains, logs domain counts, shows an error on empty export, and lets you delete a scan with its stored IPA copy."
-          if gh release view ipa-3 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload ipa-3 AdScan.ipa --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit ipa-3 --repo "$GITHUB_REPOSITORY" --title "ipa-3" --notes "$NOTES"
+          NOTES="Unsigned AdScan IPA (iOS 17+, arm64), version 1.0.3 (build 4), bundle id com.frankie.adscan, from run ${{ github.run_id }}. Fix: tracker domains from matched SDKs, encrypted-binary note, stricter class-name matching. Tests: SDK-to-domain mapping unit test and domain extraction on an open-source IPA."
+          if gh release view ipa-4 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload ipa-4 AdScan.ipa --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit ipa-4 --repo "$GITHUB_REPOSITORY" --title "ipa-4" --notes "$NOTES"
           else
-            gh release create ipa-3 AdScan.ipa --repo "$GITHUB_REPOSITORY" --title "ipa-3" --notes "$NOTES"
+            gh release create ipa-4 AdScan.ipa --repo "$GITHUB_REPOSITORY" --title "ipa-4" --notes "$NOTES"
           fi
