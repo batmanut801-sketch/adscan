@@ -5,24 +5,60 @@ struct ImportView: View {
     @EnvironmentObject private var store: ScanStore
     @State private var showImporter = false
     @State private var path: [ScanReport] = []
+    @State private var pendingDelete: ScanReport?
+    @State private var showDeleteConfirm = false
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    heroCard
-                    importCard
-                    if store.isScanning {
-                        scanningCard
-                    }
-                    if let error = store.errorMessage {
-                        errorCard(error)
-                    }
-                    recentSection
-                    footerNote
+            List {
+                heroCard
+                    .adscanRow()
+
+                importCard
+                    .adscanRow()
+                if store.isScanning {
+                    scanningCard
+                        .adscanRow()
                 }
-                .padding(16)
+                if let error = store.errorMessage {
+                    errorCard(error)
+                        .adscanRow()
+                }
+
+                SectionTitle(title: "Recent scans", subtitle: store.recentReports.isEmpty ? nil : "Tap a scan to open it. Swipe left to delete.")
+                    .adscanRow()
+
+                if store.recentReports.isEmpty {
+                    Card {
+                        EmptyStateView(title: "No scans yet",
+                                       message: "Pick an IPA to start a scan.",
+                                       systemImage: "clock.arrow.circlepath")
+                    }
+                    .adscanRow()
+                } else {
+                    ForEach(store.recentReports) { report in
+                        NavigationLink(value: report) {
+                            RecentScanRow(report: report)
+                        }
+                        .buttonStyle(.plain)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) {
+                                pendingDelete = report
+                                showDeleteConfirm = true
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
+                        .adscanRow()
+                    }
+                }
+
+                footerNote
+                    .adscanRow()
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .environment(\.defaultMinListRowHeight, 1)
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
             .navigationTitle("AdScan")
             .navigationBarTitleDisplayMode(.large)
@@ -49,6 +85,17 @@ struct ImportView: View {
                     path = [report]
                     store.completedReport = nil
                 }
+            }
+            .confirmationDialog("Delete scan?",
+                                isPresented: $showDeleteConfirm,
+                                titleVisibility: .visible,
+                                presenting: pendingDelete) { report in
+                Button("Delete scan and IPA copy", role: .destructive) {
+                    store.deleteScan(report)
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { report in
+                Text("This removes the scan record and the stored IPA copy for \(report.appName) from AdScan. This cannot be undone.")
             }
         }
     }
@@ -137,26 +184,6 @@ struct ImportView: View {
         }
     }
 
-    private var recentSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(title: "Recent scans", subtitle: store.recentReports.isEmpty ? nil : "Tap a scan to open its report.")
-            if store.recentReports.isEmpty {
-                Card {
-                    EmptyStateView(title: "No scans yet",
-                                   message: "Pick an IPA to start a scan.",
-                                   systemImage: "clock.arrow.circlepath")
-                }
-            } else {
-                ForEach(store.recentReports) { report in
-                    NavigationLink(value: report) {
-                        RecentScanRow(report: report)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-    }
-
     private var footerNote: some View {
         Text("Files app: On My iPhone > AdScan holds adscan-log.txt and exported domain lists.")
             .font(.footnote)
@@ -164,6 +191,15 @@ struct ImportView: View {
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
+    }
+}
+
+private extension View {
+    func adscanRow() -> some View {
+        self
+            .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
     }
 }
 

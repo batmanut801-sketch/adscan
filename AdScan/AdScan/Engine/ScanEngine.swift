@@ -32,13 +32,14 @@ enum ScanEngine {
     private static let stringBudgetTotal = 16 * 1024 * 1024
     private static let stringBudgetPerBinary = 6 * 1024 * 1024
 
-    static func scan(ipaURL: URL, onProgress: @escaping @Sendable (ScanProgress) -> Void) throws -> ScanOutput {
+    static func scan(ipaURL: URL, sourceFileName: String? = nil, onProgress: @escaping @Sendable (ScanProgress) -> Void) throws -> ScanOutput {
         let started = Date()
-        ScanLog.beginScan(fileName: ipaURL.lastPathComponent)
+        let displayFileName = nonEmpty(sourceFileName) ?? ipaURL.lastPathComponent
+        ScanLog.beginScan(fileName: displayFileName)
         let tempDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("AdScan-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tempDirectory) }
         do {
-            return try scanInternal(ipaURL: ipaURL, tempDirectory: tempDirectory, started: started, onProgress: onProgress)
+            return try scanInternal(ipaURL: ipaURL, sourceFileName: displayFileName, tempDirectory: tempDirectory, started: started, onProgress: onProgress)
         } catch {
             ScanLog.log("ERROR: \(error.localizedDescription)")
             throw error
@@ -46,6 +47,7 @@ enum ScanEngine {
     }
 
     private static func scanInternal(ipaURL: URL,
+                                     sourceFileName: String,
                                      tempDirectory: URL,
                                      started: Date,
                                      onProgress: @escaping @Sendable (ScanProgress) -> Void) throws -> ScanOutput {
@@ -272,7 +274,7 @@ enum ScanEngine {
         }
         ScanLog.log("Swift class names added: \(swiftAdded); total classes: \(classNames.count)")
 
-        // Step 7: domains from strings and plists.
+        // Step 7: domains from binary strings, plists and resource files.
         report(7, "Extracting strings and domains")
         ScanLog.step(7, "Extracting strings and domains")
         var plistText = ""
@@ -289,16 +291,71 @@ enum ScanEngine {
                 plistsRead += 1
             }
         }
+        // Info.plist values (URL schemes and similar hostnames).
+        var infoDomainStrings: [String] = []
+        PlistHelpers.collectStrings(info, into: &infoDomainStrings, limit: 2000)
+        if !infoDomainStrings.isEmpty {
+            let infoText = infoDomainStrings.joined(separator: "\n")
+            if !plistText.contains(infoText) {
+                plistText += infoText + "\n"
+            }
+        }
         ScanLog.log("Plists read for domains: \(plistsRead); plist text size: \(plistText.count)")
 
         var domainCounts: [String: Int] = [:]
         if !stringsBlob.isEmpty {
             DomainExtractor.extract(fromBlob: stringsBlob, into: &domainCounts)
         }
+        ScanLog.log("Domains from binary strings: \(domainCounts.count) (binary string blob: \(stringsBlob.count) bytes, \(stringCount) strings)")
+        let binaryDomainCount = domainCounts.count
         if !plistText.isEmpty {
             DomainExtractor.extract(fromText: plistText, into: &domainCounts)
         }
-        ScanLog.log("Raw domains found: \(domainCounts.count)")
+        let plistDomainCount = max(0, domainCounts.count - binaryDomainCount)
+
+        // Resource files inside Payload/*.app: JSON, JS, HTML, XML, strings, text and similar.
+        let resourceExtensions: Set<String> = [
+            "json", "js", "mjs", "ts", "html", "htm", "xhtml", "xml", "strings", "txt",
+            "css", "csv", "yaml", "yml", "svg", "geojson", "map"
+        ]
+        let resourceLimitPerFile = 2 * 1024 * 1024
+        let resourceBudget = 32 * 1024 * 1024
+        var resourceFilesRead = 0
+        var resourceBytesRead = 0
+        var resourceDomainsAdded = 0
+        for entry in appEntries {
+            if resourceBytesRead >= resourceBudget { break }
+            let ext = (entry.name as NSString).pathExtension.lowercased()
+            guard resourceExtensions.contains(ext) else { continue }
+            guard entry.uncompressedSize > 0, entry.uncompressedSize <= UInt64(resourceLimitPerFile) else { continue }
+            guard let data = try? archive.data(for: entry, maxSize: resourceLimitPerFile) else { continue }
+            let before = domainCounts.count
+            if let text = String(data: data, encoding: .utf8) {
+                DomainExtractor.extract(fromText: text, into: &domainCounts)
+            } else {
+                DomainExtractor.extractPrintableRuns(from: data, into: &domainCounts)
+            }
+            let added = domainCounts.count - before
+            if added > 0 {
+                resourceDomainsAdded += added
+                let relative = relativePath(entry.name, prefix: prefix)
+                ScanLog.log("Resource domains: \(added) new from \(relative)")
+            }
+            resourceFilesRead += 1
+            resourceBytesRead += data.count
+        }
+        ScanLog.log("Domain scan sources: binary strings \(stringsBlob.count) bytes (\(stringCount) strings, main encrypted: \(mainEncrypted)); plists read: \(plistsRead) (+Info.plist); resource files read: \(resourceFilesRead) (\(resourceBytesRead) bytes)")
+        ScanLog.log("Domains found: raw \(domainCounts.count) (binary \(binaryDomainCount), plist ~\(plistDomainCount), resource new \(resourceDomainsAdded))")
+        if domainCounts.isEmpty {
+            var reasons: [String] = []
+            if stringsBlob.isEmpty {
+                reasons.append(mainEncrypted ? "the binary is encrypted so no binary strings were readable" : "no printable strings were found in the binaries")
+            }
+            if plistsRead == 0 { reasons.append("no readable plist strings") }
+            if resourceFilesRead == 0 { reasons.append("no readable JSON/JS/text resource files in Payload/*.app") }
+            if reasons.isEmpty { reasons.append("the sources were read but no text matched the domain pattern") }
+            ScanLog.log("Domain count is zero: \(reasons.joined(separator: "; "))")
+        }
 
         // Step 8: match SDKs and tracker domains.
         report(8, "Matching SDKs and domains")
@@ -306,6 +363,10 @@ enum ScanEngine {
         let signatureDatabase = try SignatureDatabase.load()
         let trackerDatabase = try TrackerDatabase.load()
         let registry = TrackerRegistry(database: trackerDatabase)
+        let categorySummary = SDKCategory.allCases.map { category in
+            "\(category.rawValue): \(trackerDatabase.domains.filter { $0.category == category }.count)"
+        }.joined(separator: ", ")
+        ScanLog.log("Tracker database loaded: \(trackerDatabase.domains.count) domains; \(categorySummary)")
 
         var linkedPairs: [LinkedLibrary] = []
         var linkedSeen = Set<String>()
@@ -337,8 +398,12 @@ enum ScanEngine {
         var knownDomains: [DomainFinding] = []
         var otherDomains: [String] = []
         for (domain, count) in domainCounts {
-            if let hit = registry.match(domain) {
-                knownDomains.append(DomainFinding(domain: domain, company: hit.company, category: hit.category, count: count))
+            if let hit = registry.matchWithDomain(domain) {
+                knownDomains.append(DomainFinding(domain: domain,
+                                                  company: hit.entry.company,
+                                                  category: hit.entry.category,
+                                                  count: count,
+                                                  matchedDomain: hit.matchedDomain))
             } else if !DomainFilter.isAppleOrCDN(domain) {
                 otherDomains.append(domain)
             }
@@ -349,7 +414,14 @@ enum ScanEngine {
             return lhs.domain < rhs.domain
         }
         otherDomains.sort { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-        ScanLog.log("SDK matches: \(sdkMatches.count); tracker domains: \(knownDomains.count); other domains: \(otherDomains.count)")
+        ScanLog.log("SDK matches: \(sdkMatches.count); tracker domains: \(knownDomains.count); other domains: \(otherDomains.count); exportable tracker domains: \(knownDomains.count)")
+        if knownDomains.isEmpty && !domainCounts.isEmpty {
+            ScanLog.log("Tracker domains are zero: \(domainCounts.count) raw domains were found but none matched the \(trackerDatabase.domains.count) bundled tracker domains.")
+        }
+        for finding in knownDomains.prefix(60) {
+            let matched = finding.matchedDomain ?? finding.domain
+            ScanLog.log("Tracker domain: \(finding.domain) -> \(matched) [\(finding.category.rawValue), \(finding.company)] x\(finding.count)")
+        }
         for match in sdkMatches {
             ScanLog.log("SDK: \(match.name) [\(match.category.rawValue)] evidence: \(match.evidence.map(\.display).joined(separator: " | "))")
         }
@@ -376,7 +448,7 @@ enum ScanEngine {
         let iconFileName: String? = iconData != nil ? "\(reportID.uuidString).png" : nil
         let report = ScanReport(id: reportID,
                                 scannedAt: Date(),
-                                ipaFileName: ipaURL.lastPathComponent,
+                                ipaFileName: sourceFileName,
                                 appName: appName,
                                 bundleID: bundleID,
                                 version: version,
