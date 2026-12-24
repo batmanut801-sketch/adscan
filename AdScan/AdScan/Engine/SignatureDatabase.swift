@@ -120,12 +120,16 @@ final class TrackerRegistry {
         self.entries = database.domains
     }
 
-    private static func normalize(_ raw: String) -> String {
+    /// Normalizes a raw host or list entry: lowercase, no scheme, no path,
+    /// no port, no leading wildcard or dot, no trailing dot.
+    static func normalize(_ raw: String) -> String {
         var value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let schemeRange = value.range(of: "://") {
             value = String(value[schemeRange.upperBound...])
         }
         if let slash = value.firstIndex(of: "/") { value = String(value[..<slash]) }
+        if let colon = value.firstIndex(of: ":") { value = String(value[..<colon]) }
+        while value.hasPrefix("*.") { value.removeFirst(2) }
         while value.hasPrefix(".") { value.removeFirst() }
         while value.hasSuffix(".") { value.removeLast() }
         return value
@@ -134,13 +138,18 @@ final class TrackerRegistry {
     /// Matches the exact domain or any parent domain, so subdomains match too.
     /// For example api.applovin.com matches the signature domain applovin.com.
     func matchWithDomain(_ domain: String) -> (entry: TrackerDomain, matchedDomain: String)? {
-        var labels = TrackerRegistry.normalize(domain).split(separator: ".").map(String.init)
+        let host = TrackerRegistry.normalize(domain)
+        guard !host.isEmpty else { return nil }
+        if let hit = exact[host] {
+            return (hit, host)
+        }
+        var labels = host.split(separator: ".").map(String.init)
         while labels.count >= 2 {
+            labels.removeFirst()
             let candidate = labels.joined(separator: ".")
-            if let hit = exact[candidate] {
+            if let hit = exact[candidate], host.hasSuffix("." + candidate) {
                 return (hit, candidate)
             }
-            labels.removeFirst()
         }
         return nil
     }
@@ -233,9 +242,10 @@ enum SDKMatcher {
             var stringHits = 0
             for pattern in signature.stringList {
                 if stringHits >= 4 { break }
-                let needle = Data(pattern.lowercased().utf8)
-                guard !needle.isEmpty, needle.count <= lowercaseBlob.count else { continue }
-                guard let found = lowercaseBlob.range(of: needle) else { continue }
+                guard isDistinctiveStringPattern(pattern, exactNames: exactNames, prefixes: prefixes) else { continue }
+                let isDomain = pattern.contains(".")
+                let haystack = isDomain ? lowercaseBlob : stringsBlob
+                guard let found = boundaryMatch(pattern: pattern, in: haystack, lowercase: isDomain) else { continue }
                 let text = evidenceString(blob: stringsBlob, lowercaseBlob: lowercaseBlob, matchRange: found, fallback: pattern)
                 addEvidence("string", text)
                 stringHits += 1
@@ -305,6 +315,67 @@ enum SDKMatcher {
             if value.hasSuffix(".dylib") { value.removeLast(6) }
             if value == target { return true }
         }
+        return false
+    }
+
+    /// A string-only hit is proof of an SDK only when the pattern is a domain,
+    /// a known class name or prefix, or a longer SDK-specific token. Short plain
+    /// words are not enough.
+    private static func isDistinctiveStringPattern(_ raw: String, exactNames: Set<String>, prefixes: [String]) -> Bool {
+        let pattern = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !pattern.isEmpty else { return false }
+        if pattern.contains(".") { return true }
+        let lower = pattern.lowercased()
+        if exactNames.contains(lower) { return true }
+        for prefix in prefixes where !prefix.isEmpty {
+            let lowerPrefix = prefix.lowercased()
+            if lower == lowerPrefix { return pattern.count >= 6 }
+            if lower.hasPrefix(lowerPrefix) && pattern.count >= lowerPrefix.count + 2 { return true }
+        }
+        if pattern.contains("_") { return pattern.count >= 8 }
+        return pattern.count >= 6
+    }
+
+    /// Finds the pattern only as a full token. Domain patterns ignore letter case;
+    /// other patterns keep their case so random camelCase words do not match.
+    private static func boundaryMatch(pattern: String, in blob: Data, lowercase: Bool) -> Range<Data.Index>? {
+        let text = lowercase ? pattern.lowercased() : pattern
+        let needle = Data(text.utf8)
+        guard !needle.isEmpty, needle.count <= blob.count else { return nil }
+        let isDomain = pattern.contains(".")
+        var searchStart = blob.startIndex
+        while searchStart < blob.endIndex {
+            guard let found = blob.range(of: needle, options: [], in: searchStart..<blob.endIndex) else { return nil }
+            let beforeOK: Bool
+            if found.lowerBound > blob.startIndex {
+                let before = blob[blob.index(before: found.lowerBound)]
+                // A domain may be preceded by a dot (subdomain), but not by a label character.
+                if isDomain {
+                    let isLabelByte = isTokenByte(before, domain: false) || before == 45
+                    beforeOK = !isLabelByte
+                } else {
+                    beforeOK = !isTokenByte(before, domain: false)
+                }
+            } else {
+                beforeOK = true
+            }
+            let afterOK: Bool
+            if found.upperBound < blob.endIndex {
+                afterOK = !isTokenByte(blob[found.upperBound], domain: isDomain)
+            } else {
+                afterOK = true
+            }
+            if beforeOK && afterOK { return found }
+            searchStart = blob.index(after: found.lowerBound)
+        }
+        return nil
+    }
+
+    private static func isTokenByte(_ byte: UInt8, domain: Bool) -> Bool {
+        let isLetter = (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
+        let isDigit = byte >= 48 && byte <= 57
+        if isLetter || isDigit || byte == 95 { return true }
+        if domain && (byte == 46 || byte == 45) { return true }
         return false
     }
 

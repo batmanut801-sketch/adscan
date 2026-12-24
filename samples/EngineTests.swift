@@ -28,7 +28,7 @@ struct EngineTests {
 
         var failures: [String] = []
 
-        // 1. Every SDK signature has tracker domains.
+        // 1. Every SDK signature has tracker domains, and every domain maps to the bundled tracker list.
         if signatures.count != 30 {
             failures.append("expected 30 SDK signatures, got \(signatures.count)")
         }
@@ -78,6 +78,29 @@ struct EngineTests {
             failures.append("api.applovin.com did not match applovin.com")
         }
 
+        // 1b. Raw domains from files match parent tracker domains: subdomains, case, trailing dots, wildcards and ports.
+        let rawSamples: [(String, String)] = [
+            ("www.googletagmanager.com", "googletagmanager.com"),
+            ("ssl.google-analytics.com", "google-analytics.com"),
+            ("app-measurement.com", "app-measurement.com"),
+            ("WWW.DoubleClick.NET.", "doubleclick.net"),
+            ("*.doubleclick.net", "doubleclick.net"),
+            ("doubleclick.net:443", "doubleclick.net"),
+            ("https://ads.googlesyndication.com:443/x", "googlesyndication.com"),
+        ]
+        for (raw, expectedHost) in rawSamples {
+            if let hit = registry.matchWithDomain(raw) {
+                if hit.matchedDomain != expectedHost {
+                    failures.append("raw domain \(raw) matched \(hit.matchedDomain) instead of \(expectedHost)")
+                }
+            } else {
+                failures.append("raw domain \(raw) did not match \(expectedHost)")
+            }
+        }
+        for rejected in ["notdoubleclick.net", "doubleclick.net.evil.com", "mydoubleclick.net"] where registry.matchWithDomain(rejected) != nil {
+            failures.append("raw domain \(rejected) should not match a tracker domain")
+        }
+
         // 2. Domain regex extraction from text and from null-terminated binary runs.
         var counts: [String: Int] = [:]
         DomainExtractor.extract(fromText: "See https://ads.example.com/v1 and graph.facebook.com and app-measurement.com/v1", into: &counts)
@@ -114,6 +137,29 @@ struct EngineTests {
             failures.append("GADBannerView matched \(realMatches.map(\.sdkID))")
         }
 
+        // 3b. Weak string evidence must not create SDK matches; distinctive tokens still work.
+        let weakStrings = Data("matchBadHeaders\nAdminMobileIosPrimes\nrandom app text".utf8)
+        let weakMatches = SDKMatcher.match(signatures: signatures,
+                                           linked: [],
+                                           frameworkFolders: [],
+                                           classNames: [],
+                                           stringsBlob: weakStrings)
+        if !weakMatches.isEmpty {
+            failures.append("weak strings produced SDK matches: \(weakMatches.map(\.name))")
+        }
+        let strongStrings = Data("https://ssl.google-analytics.com/collect and InMobiSDK init".utf8)
+        let strongMatches = SDKMatcher.match(signatures: signatures,
+                                             linked: [],
+                                             frameworkFolders: [],
+                                             classNames: [],
+                                             stringsBlob: strongStrings)
+        if !strongMatches.contains(where: { $0.sdkID == "google-analytics" }) {
+            failures.append("distinctive google-analytics domain string did not match")
+        }
+        if !strongMatches.contains(where: { $0.sdkID == "inmobi" }) {
+            failures.append("distinctive InMobiSDK string did not match")
+        }
+
         // 4. Optional real IPA domain extraction test.
         if args.count >= 4 {
             let ipaURL = URL(fileURLWithPath: args[3])
@@ -133,7 +179,7 @@ struct EngineTests {
             }
             exit(1)
         }
-        print("OK: \(signatures.count) SDK signatures, \(totalDomains) SDK domains, domain regex and class matching tests passed.")
+        print("OK: \(signatures.count) SDK signatures, \(totalDomains) SDK domains, domain matching, domain regex, class and string evidence tests passed.")
     }
 
     struct IPAExtractionResult {

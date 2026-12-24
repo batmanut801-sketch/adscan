@@ -445,6 +445,21 @@ enum ScanEngine {
         }
         otherDomains.sort { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
         ScanLog.log("SDK matches: \(sdkMatches.count); tracker domains: \(knownDomains.count) (\(scannedTrackerDomains) from file scan, \(sdkMatchedDomainCount) from SDK match); other domains: \(otherDomains.count); exportable tracker domains: \(knownDomains.count)")
+        if scannedTrackerDomains == 0 && !domainCounts.isEmpty {
+            let unmatched = domainCounts
+                .filter { registry.matchWithDomain($0.key) == nil }
+                .sorted { lhs, rhs in lhs.value != rhs.value ? lhs.value > rhs.value : lhs.key < rhs.key }
+                .prefix(15)
+                .map { "\($0.key) x\($0.value)" }
+            ScanLog.log("File-scan tracker match is zero. Sample unmatched raw domains (\(domainCounts.count) total): \(unmatched.joined(separator: ", "))")
+            let probe = ["doubleclick.net", "google-analytics.com", "googletagmanager.com", "app-measurement.com", "googlesyndication.com"]
+            let present = probe.filter { domainCounts[$0] != nil }
+            let resolved = present.compactMap { name -> String? in
+                guard let hit = registry.matchWithDomain(name) else { return nil }
+                return "\(name)->\(hit.matchedDomain)"
+            }
+            ScanLog.log("Known tracker probe in raw domains: \(present.isEmpty ? "none" : present.joined(separator: ", ")); matched by registry: \(resolved.isEmpty ? "none" : resolved.joined(separator: ", ")); registry entries: \(registry.entries.count)")
+        }
         if knownDomains.isEmpty && !domainCounts.isEmpty {
             ScanLog.log("Tracker domains are zero: \(domainCounts.count) raw domains were found but none matched the \(trackerDatabase.domains.count) bundled tracker domains and no matched SDK has known domains.")
         }
@@ -453,8 +468,7 @@ enum ScanEngine {
         }
         for finding in knownDomains.prefix(60) {
             let matched = finding.matchedDomain ?? finding.domain
-            let source = finding.isFromSDKMatch ? "from SDK match" : "from file scan"
-            ScanLog.log("Tracker domain: \(finding.domain) -> \(matched) [\(finding.category.rawValue), \(finding.company)] x\(finding.count) (\(source))")
+            ScanLog.log("Tracker domain: \(finding.domain) -> \(matched) [\(finding.category.rawValue), \(finding.company)] x\(finding.count)")
         }
         for match in sdkMatches {
             ScanLog.log("SDK: \(match.name) [\(match.category.rawValue)] evidence: \(match.evidence.map(\.display).joined(separator: " | "))")
@@ -473,7 +487,7 @@ enum ScanEngine {
         for category in [SDKCategory.attribution, .crash, .social] {
             let count = sdkMatches.filter { $0.category == category }.count
             if count > 0 {
-                summaryParts.append("\(count) \(category.rawValue.lowercased()) SDK\(count == 1 ? "" : "s")")
+                summaryParts.append("\(count) \(category.rawValue.lowercased()) SDK\(count == 1 ? "" : "s")".replacingOccurrences(of: "attribution sdk", with: "attribution SDK"))
             }
         }
         let summaryLine = summaryParts.joined(separator: ", ")

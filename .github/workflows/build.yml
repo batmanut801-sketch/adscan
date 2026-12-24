@@ -58,8 +58,8 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath build/AdScan.xcarchive \
             -derivedDataPath build/DerivedData \
-            MARKETING_VERSION="1.0.4" \
-            CURRENT_PROJECT_VERSION="5" \
+            MARKETING_VERSION="1.0.5" \
+            CURRENT_PROJECT_VERSION="6" \
             TARGETED_DEVICE_FAMILY="1" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -125,16 +125,16 @@ jobs:
           path: AdScan.ipa
           if-no-files-found: error
 
-      - name: Publish release ipa-5
+      - name: Publish release ipa-6
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          NOTES="Unsigned AdScan IPA (iOS 17+, arm64), version 1.0.4 (build 5), bundle id com.frankie.adscan, from run ${{ github.run_id }}. Change: file picker now uses the PrivacyLens UIKit DocumentPicker (asCopy) in a sheet instead of SwiftUI fileImporter."
-          if gh release view ipa-5 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload ipa-5 AdScan.ipa --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit ipa-5 --repo "$GITHUB_REPOSITORY" --title "ipa-5" --notes "$NOTES"
+          NOTES="Unsigned AdScan IPA (iOS 17+, arm64), version 1.0.5 (build 6), bundle id com.frankie.adscan, from run ${{ github.run_id }}. Changes: tracker domain file matching handles subdomains, case, wildcards, trailing dots and ports, with unmatched sample logging; string-only SDK evidence needs a distinctive token. File picker from ipa-5 unchanged."
+          if gh release view ipa-6 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload ipa-6 AdScan.ipa --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit ipa-6 --repo "$GITHUB_REPOSITORY" --title "ipa-6" --notes "$NOTES"
           else
-            gh release create ipa-5 AdScan.ipa --repo "$GITHUB_REPOSITORY" --title "ipa-5" --notes "$NOTES"
+            gh release create ipa-6 AdScan.ipa --repo "$GITHUB_REPOSITORY" --title "ipa-6" --notes "$NOTES"
           fi
