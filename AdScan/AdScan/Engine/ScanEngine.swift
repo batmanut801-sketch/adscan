@@ -262,6 +262,11 @@ enum ScanEngine {
         }
         ScanLog.log("Linked libraries (raw): \(linkedRaw.count)")
         ScanLog.log("Strings extracted: \(stringCount) (\(stringsBlob.count) bytes); classes: \(classNames.count), main encrypted: \(mainEncrypted)")
+        if mainEncrypted {
+            ScanLog.log("Encrypted binary detected: the main binary is FairPlay-encrypted, so strings and class names inside it cannot be read. Domains come from plists, resource files and matched SDK signatures.")
+        } else {
+            ScanLog.log("Main binary is not encrypted; binary strings were scanned for domains.")
+        }
 
         // Swift class names found in strings.
         var swiftAdded = 0
@@ -397,30 +402,59 @@ enum ScanEngine {
 
         var knownDomains: [DomainFinding] = []
         var otherDomains: [String] = []
+        var seenDomainKeys = Set<String>()
         for (domain, count) in domainCounts {
             if let hit = registry.matchWithDomain(domain) {
                 knownDomains.append(DomainFinding(domain: domain,
                                                   company: hit.entry.company,
                                                   category: hit.entry.category,
                                                   count: count,
-                                                  matchedDomain: hit.matchedDomain))
+                                                  matchedDomain: hit.matchedDomain,
+                                                  source: "scan"))
+                seenDomainKeys.insert(domain.lowercased())
+                seenDomainKeys.insert(hit.matchedDomain.lowercased())
             } else if !DomainFilter.isAppleOrCDN(domain) {
                 otherDomains.append(domain)
             }
         }
+        let scannedTrackerDomains = knownDomains.count
+        // Known tracker domains from matched SDK signatures, marked "from SDK match".
+        let signatureByID = Dictionary(uniqueKeysWithValues: signatureDatabase.sdks.map { ($0.id, $0) })
+        var sdkMatchedDomainCount = 0
+        for match in sdkMatches {
+            guard let signature = signatureByID[match.sdkID] else { continue }
+            for domain in signature.domainList {
+                let key = domain.lowercased()
+                guard !seenDomainKeys.contains(key) else { continue }
+                seenDomainKeys.insert(key)
+                let hit = registry.matchWithDomain(key)
+                knownDomains.append(DomainFinding(domain: key,
+                                                  company: hit?.entry.company ?? signature.vendor,
+                                                  category: match.category,
+                                                  count: 1,
+                                                  matchedDomain: hit?.matchedDomain ?? key,
+                                                  source: "sdk"))
+                sdkMatchedDomainCount += 1
+            }
+        }
         knownDomains.sort { lhs, rhs in
             if lhs.category.order != rhs.category.order { return lhs.category.order < rhs.category.order }
+            if lhs.isFromSDKMatch != rhs.isFromSDKMatch { return !lhs.isFromSDKMatch }
             if lhs.count != rhs.count { return lhs.count > rhs.count }
             return lhs.domain < rhs.domain
         }
         otherDomains.sort { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-        ScanLog.log("SDK matches: \(sdkMatches.count); tracker domains: \(knownDomains.count); other domains: \(otherDomains.count); exportable tracker domains: \(knownDomains.count)")
+        ScanLog.log("SDK matches: \(sdkMatches.count); tracker domains: \(knownDomains.count) (\(scannedTrackerDomains) from file scan, \(sdkMatchedDomainCount) from SDK match); other domains: \(otherDomains.count); exportable tracker domains: \(knownDomains.count)")
         if knownDomains.isEmpty && !domainCounts.isEmpty {
-            ScanLog.log("Tracker domains are zero: \(domainCounts.count) raw domains were found but none matched the \(trackerDatabase.domains.count) bundled tracker domains.")
+            ScanLog.log("Tracker domains are zero: \(domainCounts.count) raw domains were found but none matched the \(trackerDatabase.domains.count) bundled tracker domains and no matched SDK has known domains.")
+        }
+        if knownDomains.isEmpty && domainCounts.isEmpty {
+            ScanLog.log("Tracker domains are zero: no domains were found in binary strings, plists or resources, and no matched SDK has known domains.")
         }
         for finding in knownDomains.prefix(60) {
             let matched = finding.matchedDomain ?? finding.domain
-            ScanLog.log("Tracker domain: \(finding.domain) -> \(matched) [\(finding.category.rawValue), \(finding.company)] x\(finding.count)")
+            let source = finding.isFromSDKMatch ? "from SDK match" : "from file scan"
+            ScanLog.log("Tracker domain: \(finding.domain) -> \(matched) [\(finding.category.rawValue), \(finding.company)] x\(finding.count) (\(source))")
         }
         for match in sdkMatches {
             ScanLog.log("SDK: \(match.name) [\(match.category.rawValue)] evidence: \(match.evidence.map(\.display).joined(separator: " | "))")
