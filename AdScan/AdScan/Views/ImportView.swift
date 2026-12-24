@@ -6,10 +6,6 @@ struct ImportView: View {
     @State private var showImporter = false
     @State private var path: [ScanReport] = []
 
-    private var ipaType: UTType {
-        UTType(filenameExtension: "ipa") ?? .zip
-    }
-
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
@@ -33,7 +29,7 @@ struct ImportView: View {
             .navigationDestination(for: ScanReport.self) { report in
                 ReportView(report: report)
             }
-            .fileImporter(isPresented: $showImporter, allowedContentTypes: [ipaType], allowsMultipleSelection: false) { result in
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
                 switch result {
                 case .success(let urls):
                     if let url = urls.first {

@@ -32,8 +32,8 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath build/AdScan.xcarchive \
             -derivedDataPath build/DerivedData \
-            MARKETING_VERSION="1.0.0" \
-            CURRENT_PROJECT_VERSION="1" \
+            MARKETING_VERSION="1.0.1" \
+            CURRENT_PROJECT_VERSION="2" \
             TARGETED_DEVICE_FAMILY="1" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -99,16 +99,16 @@ jobs:
           path: AdScan.ipa
           if-no-files-found: error
 
-      - name: Publish release ipa-1
+      - name: Publish release ipa-2
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          NOTES="Unsigned AdScan IPA (iOS 17+, arm64), version 1.0.0 (build 1), bundle id com.frankie.adscan, from run ${{ github.run_id }}. Static on-device IPA scanner for ad and analytics SDKs and tracker domains."
-          if gh release view ipa-1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload ipa-1 AdScan.ipa --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit ipa-1 --repo "$GITHUB_REPOSITORY" --title "ipa-1" --notes "$NOTES"
+          NOTES="Unsigned AdScan IPA (iOS 17+, arm64), version 1.0.1 (build 2), bundle id com.frankie.adscan, from run ${{ github.run_id }}. Fix: the file picker now lets you choose any .ipa file from Files."
+          if gh release view ipa-2 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload ipa-2 AdScan.ipa --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit ipa-2 --repo "$GITHUB_REPOSITORY" --title "ipa-2" --notes "$NOTES"
           else
-            gh release create ipa-1 AdScan.ipa --repo "$GITHUB_REPOSITORY" --title "ipa-1" --notes "$NOTES"
+            gh release create ipa-2 AdScan.ipa --repo "$GITHUB_REPOSITORY" --title "ipa-2" --notes "$NOTES"
           fi
