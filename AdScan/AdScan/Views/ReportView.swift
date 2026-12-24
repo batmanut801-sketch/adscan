@@ -208,7 +208,7 @@ struct ReportView: View {
     private var domainsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .bottom) {
-                SectionTitle(title: "Tracker domains", subtitle: "Known trackers found in strings, plists and resources.")
+                SectionTitle(title: "Tracker domains", subtitle: "Known trackers found in files and matched SDKs.")
                 if !report.domains.isEmpty {
                     Button {
                         copy(report.exportableDomains.joined(separator: "\n"), key: "all-domains")
@@ -224,7 +224,7 @@ struct ReportView: View {
             if report.domains.isEmpty {
                 Card {
                     EmptyStateView(title: "No known tracker domains found",
-                                   message: report.binaryEncrypted ? "Strings in the encrypted binary could not be read. Resources and plists were also checked." : "No domains matched the built-in tracker list.",
+                                   message: report.binaryEncrypted ? "App binary is encrypted, so links inside the app cannot be read. Domains come from the SDK list." : "No domains were found in binary strings, plists or resource files, and no SDK matched.",
                                    systemImage: "globe")
                 }
             }
@@ -335,6 +335,9 @@ struct ReportView: View {
     }
 
     private func domainSubtitle(_ finding: DomainFinding) -> String {
+        if finding.isFromSDKMatch {
+            return "\(finding.company) - from SDK match"
+        }
         var text = "\(finding.company) - found \(finding.count)x"
         if let matched = finding.matchedDomain, matched != finding.domain {
             text += " - matched \(matched)"
