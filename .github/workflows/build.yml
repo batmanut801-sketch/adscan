@@ -45,7 +45,11 @@ jobs:
         if: always()
         working-directory: AdScan
         run: |
-          grep -n -E "error:|BUILD FAILED|ARCHIVE FAILED|ARCHIVE SUCCEEDED" xcodebuild.log | head -160 || echo "no matching lines"
+          grep -n -E "error:|fatal error:|BUILD FAILED|ARCHIVE FAILED|ARCHIVE SUCCEEDED" xcodebuild.log | head -160 || echo "no matching lines"
+          grep -E "error:" xcodebuild.log | head -40 | while IFS= read -r line; do
+            clean=$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)
+            echo "::error::${clean}"
+          done
 
       - name: Package unsigned IPA
         run: |
