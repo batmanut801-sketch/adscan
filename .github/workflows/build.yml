@@ -58,8 +58,8 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath build/AdScan.xcarchive \
             -derivedDataPath build/DerivedData \
-            MARKETING_VERSION="1.0.3" \
-            CURRENT_PROJECT_VERSION="4" \
+            MARKETING_VERSION="1.0.4" \
+            CURRENT_PROJECT_VERSION="5" \
             TARGETED_DEVICE_FAMILY="1" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -125,16 +125,16 @@ jobs:
           path: AdScan.ipa
           if-no-files-found: error
 
-      - name: Publish release ipa-4
+      - name: Publish release ipa-5
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          NOTES="Unsigned AdScan IPA (iOS 17+, arm64), version 1.0.3 (build 4), bundle id com.frankie.adscan, from run ${{ github.run_id }}. Fix: tracker domains from matched SDKs, encrypted-binary note, stricter class-name matching. Tests: SDK-to-domain mapping unit test and domain extraction on an open-source IPA."
-          if gh release view ipa-4 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload ipa-4 AdScan.ipa --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit ipa-4 --repo "$GITHUB_REPOSITORY" --title "ipa-4" --notes "$NOTES"
+          NOTES="Unsigned AdScan IPA (iOS 17+, arm64), version 1.0.4 (build 5), bundle id com.frankie.adscan, from run ${{ github.run_id }}. Change: file picker now uses the PrivacyLens UIKit DocumentPicker (asCopy) in a sheet instead of SwiftUI fileImporter."
+          if gh release view ipa-5 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload ipa-5 AdScan.ipa --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit ipa-5 --repo "$GITHUB_REPOSITORY" --title "ipa-5" --notes "$NOTES"
           else
-            gh release create ipa-4 AdScan.ipa --repo "$GITHUB_REPOSITORY" --title "ipa-4" --notes "$NOTES"
+            gh release create ipa-5 AdScan.ipa --repo "$GITHUB_REPOSITORY" --title "ipa-5" --notes "$NOTES"
           fi

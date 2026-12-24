@@ -1,9 +1,15 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
+
+private enum ImportSheet: String, Identifiable {
+    case picker
+    var id: String { rawValue }
+}
 
 struct ImportView: View {
     @EnvironmentObject private var store: ScanStore
-    @State private var showImporter = false
+    @State private var activeSheet: ImportSheet?
     @State private var path: [ScanReport] = []
     @State private var pendingDelete: ScanReport?
     @State private var showDeleteConfirm = false
@@ -65,16 +71,19 @@ struct ImportView: View {
             .navigationDestination(for: ScanReport.self) { report in
                 ReportView(report: report)
             }
-            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
-                switch result {
-                case .success(let urls):
-                    if let url = urls.first {
-                        store.startScan(from: url)
-                    }
-                case .failure(let error):
-                    let message = "Could not open the file picker. \(error.localizedDescription)"
-                    ScanLog.log(message)
-                    store.errorMessage = message
+            .sheet(item: $activeSheet) { sheet in
+                switch sheet {
+                case .picker:
+                    DocumentPicker(
+                        onPick: { urls in
+                            activeSheet = nil
+                            if let url = urls.first {
+                                store.startScan(from: url)
+                            }
+                        },
+                        onCancel: { activeSheet = nil }
+                    )
+                    .ignoresSafeArea()
                 }
             }
             .onOpenURL { url in
@@ -129,7 +138,7 @@ struct ImportView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Button {
                     store.clearError()
-                    showImporter = true
+                    activeSheet = .picker
                 } label: {
                     Label("Choose IPA", systemImage: "doc.badge.plus")
                         .font(.headline)
@@ -191,6 +200,43 @@ struct ImportView: View {
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
+    }
+}
+
+/// UIKit document picker that copies the picked file into the app's own temporary folder
+/// (`asCopy: true`). The copy needs no security scope, works for On My iPhone folders, iCloud Drive
+/// and other apps' folders, and lets iCloud files download before the pick returns.
+struct DocumentPicker: UIViewControllerRepresentable {
+    var onPick: ([URL]) -> Void
+    var onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        picker.allowsMultipleSelection = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        private let parent: DocumentPicker
+
+        init(_ parent: DocumentPicker) {
+            self.parent = parent
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            parent.onPick(urls)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            parent.onCancel()
+        }
     }
 }
 
