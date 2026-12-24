@@ -1,0 +1,35 @@
+name: Bootstrap source
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Decode payload
+        run: |
+          python3 - <<'PY'
+          import base64, glob
+          data = "".join(open(p).read().strip() for p in sorted(glob.glob(".bootstrap/payload-*.b64")))
+          raw = base64.b64decode(data)
+          open("/tmp/payload.tgz", "wb").write(raw)
+          print("decoded bytes:", len(raw))
+          PY
+
+      - name: Extract and commit source
+        run: |
+          set -euo pipefail
+          tar -xzf /tmp/payload.tgz
+          rm -rf .bootstrap
+          rm -f .github/workflows/bootstrap.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Add AdScan app source, Xcode project and views"
+          git push
