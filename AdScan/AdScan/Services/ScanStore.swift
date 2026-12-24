@@ -54,13 +54,25 @@ final class ScanStore: ObservableObject {
             if accessed { url.stopAccessingSecurityScopedResource() }
 
             do {
-                let output = try ScanEngine.scan(ipaURL: inboxURL) { progress in
+                let output = try ScanEngine.scan(ipaURL: inboxURL, sourceFileName: fileName) { progress in
                     Task { @MainActor [weak self] in
                         self?.progressTitle = progress.title
                         self?.progressFraction = progress.fraction
                     }
                 }
-                try? FileManager.default.removeItem(at: inboxURL)
+                // Keep the imported IPA copy inside the app's folder so the user can delete it later.
+                let storedURL = AppPaths.storedIPAURL(for: output.report.id)
+                do {
+                    try FileManager.default.createDirectory(at: AppPaths.ipaDirectory, withIntermediateDirectories: true)
+                    if FileManager.default.fileExists(atPath: storedURL.path) {
+                        try FileManager.default.removeItem(at: storedURL)
+                    }
+                    try FileManager.default.moveItem(at: inboxURL, to: storedURL)
+                    ScanLog.log("Stored IPA copy: \(storedURL.lastPathComponent)")
+                } catch {
+                    try? FileManager.default.removeItem(at: inboxURL)
+                    ScanLog.log("Could not store the IPA copy: \(error.localizedDescription)")
+                }
                 await MainActor.run {
                     self?.finishScan(output)
                 }
@@ -121,8 +133,19 @@ final class ScanStore: ObservableObject {
         let fm = FileManager.default
         try? fm.removeItem(at: AppPaths.reportsDirectory.appendingPathComponent("\(report.id.uuidString).json"))
         if let iconName = report.iconFileName {
-            try? fm.removeItem(at: AppPaths.iconsDirectory.appendingPathComponent(iconName))
+            let iconURL = AppPaths.iconsDirectory.appendingPathComponent((iconName as NSString).lastPathComponent)
+            try? fm.removeItem(at: iconURL)
         }
+        // Only touches the app's own stored copy of this IPA.
+        try? fm.removeItem(at: AppPaths.storedIPAURL(for: report.id))
+    }
+
+    /// Deletes a scan record, its icon and its stored IPA copy from the app's own folder.
+    func deleteScan(_ report: ScanReport) {
+        recentReports.removeAll { $0.id == report.id }
+        if completedReport?.id == report.id { completedReport = nil }
+        deleteReportFiles(report)
+        ScanLog.log("Deleted scan: \(report.appName) (record, icon and stored IPA copy)")
     }
 
     func clearError() {

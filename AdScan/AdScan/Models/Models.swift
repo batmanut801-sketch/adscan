@@ -53,6 +53,15 @@ struct DomainFinding: Codable, Hashable, Identifiable, Sendable {
     let company: String
     let category: SDKCategory
     let count: Int
+    let matchedDomain: String?
+
+    init(domain: String, company: String, category: SDKCategory, count: Int, matchedDomain: String? = nil) {
+        self.domain = domain
+        self.company = company
+        self.category = category
+        self.count = count
+        self.matchedDomain = matchedDomain
+    }
 
     var id: String { domain }
 }
@@ -123,7 +132,8 @@ struct ScanReport: Codable, Hashable, Identifiable, Sendable {
     }
 
     var exportableDomains: [String] {
-        domains.map(\.domain).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        let names = Set(domains.map { $0.domain.lowercased() })
+        return names.sorted()
     }
 }
 

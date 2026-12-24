@@ -65,20 +65,41 @@ final class TrackerRegistry {
     init(database: TrackerDatabase) {
         var map: [String: TrackerDomain] = [:]
         for entry in database.domains {
-            map[entry.domain.lowercased()] = entry
+            let key = TrackerRegistry.normalize(entry.domain)
+            guard !key.isEmpty else { continue }
+            map[key] = entry
         }
         self.exact = map
         self.entries = database.domains
     }
 
+    private static func normalize(_ raw: String) -> String {
+        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let schemeRange = value.range(of: "://") {
+            value = String(value[schemeRange.upperBound...])
+        }
+        if let slash = value.firstIndex(of: "/") { value = String(value[..<slash]) }
+        while value.hasPrefix(".") { value.removeFirst() }
+        while value.hasSuffix(".") { value.removeLast() }
+        return value
+    }
+
     /// Matches the exact domain or any parent domain, so subdomains match too.
-    func match(_ domain: String) -> TrackerDomain? {
-        var labels = domain.lowercased().split(separator: ".").map(String.init)
+    /// For example api.applovin.com matches the signature domain applovin.com.
+    func matchWithDomain(_ domain: String) -> (entry: TrackerDomain, matchedDomain: String)? {
+        var labels = TrackerRegistry.normalize(domain).split(separator: ".").map(String.init)
         while labels.count >= 2 {
-            if let hit = exact[labels.joined(separator: ".")] { return hit }
+            let candidate = labels.joined(separator: ".")
+            if let hit = exact[candidate] {
+                return (hit, candidate)
+            }
             labels.removeFirst()
         }
         return nil
+    }
+
+    func match(_ domain: String) -> TrackerDomain? {
+        matchWithDomain(domain)?.entry
     }
 }
 

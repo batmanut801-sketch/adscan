@@ -25,6 +25,7 @@ enum DomainExtractor {
         "work", "works", "wow", "yoga", "dev"
     ]
 
+    /// Scans text split into lines (the binary string blob uses newline separators).
     static func extract(fromBlob blob: Data, into counts: inout [String: Int], maxUnique: Int = 5000) {
         guard !blob.isEmpty else { return }
         let chunkSize = 512 * 1024
@@ -43,6 +44,33 @@ enum DomainExtractor {
             if chunkEnd >= end { break }
             start = blob.index(after: chunkEnd)
         }
+    }
+
+    /// Scans raw bytes: every printable ASCII run is a candidate string. Null bytes and
+    /// other control bytes end a run, so both null-terminated UTF-8 and ASCII runs work.
+    static func extractPrintableRuns(from data: Data, into counts: inout [String: Int], maxUnique: Int = 5000) {
+        guard !data.isEmpty else { return }
+        let maxRun = 4096
+        var buffer: [UInt8] = []
+        buffer.reserveCapacity(512)
+
+        func flush() {
+            if buffer.count >= 4 {
+                let text = String(decoding: buffer, as: UTF8.self)
+                extract(fromText: text, into: &counts, maxUnique: maxUnique)
+            }
+            buffer.removeAll(keepingCapacity: true)
+        }
+
+        for byte in data {
+            if byte >= 0x20 && byte <= 0x7E {
+                buffer.append(byte)
+                if buffer.count >= maxRun { flush() }
+            } else if !buffer.isEmpty {
+                flush()
+            }
+        }
+        flush()
     }
 
     static func extract(fromText text: String, into counts: inout [String: Int], maxUnique: Int = 5000) {
