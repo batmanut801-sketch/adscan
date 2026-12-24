@@ -487,7 +487,7 @@ enum ScanEngine {
         for category in [SDKCategory.attribution, .crash, .social] {
             let count = sdkMatches.filter { $0.category == category }.count
             if count > 0 {
-                summaryParts.append("\(count) \(category.rawValue.lowercased()) SDK\(count == 1 ? "" : "s")".replacingOccurrences(of: "attribution sdk", with: "attribution SDK"))
+                summaryParts.append("\(count) \(category.rawValue.lowercased()) SDK\(count == 1 ? "" : "s")")
             }
         }
         let summaryLine = summaryParts.joined(separator: ", ")
