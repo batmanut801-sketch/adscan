@@ -125,16 +125,18 @@ jobs:
           path: AdScan.ipa
           if-no-files-found: error
 
-      - name: Publish release ipa-8
+      - name: Publish release 1.0.7
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          NOTES="Unsigned AdScan IPA (iOS 17+, arm64), version 1.0.7 (build 8), bundle id com.frankie.adscan, from run ${{ github.run_id }}. Changes: a support note on the main screen with a tappable Venmo link. All scan, export, picker, icon and log behavior is the same as ipa-7."
-          if gh release view ipa-8 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload ipa-8 AdScan.ipa --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit ipa-8 --repo "$GITHUB_REPOSITORY" --title "ipa-8" --notes "$NOTES"
+          TAG="1.0.7"
+          TITLE="AdScan 1.0.7 (build 8) (unsigned IPA)"
+          NOTES="Unsigned AdScan IPA (iOS 17+, arm64), version 1.0.7 (build 8), bundle id com.frankie.adscan, from run ${{ github.run_id }}. Changes: a support note on the main screen with a tappable Venmo link. All scan, export, picker, icon and log behavior is the same as the previous build."
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" AdScan.ipa --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes "$NOTES" --latest
           else
-            gh release create ipa-8 AdScan.ipa --repo "$GITHUB_REPOSITORY" --title "ipa-8" --notes "$NOTES"
+            gh release create "$TAG" AdScan.ipa --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes "$NOTES" --latest
           fi
