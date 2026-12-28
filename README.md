@@ -4,7 +4,7 @@ AdScan is a standalone SwiftUI iPhone app that scans an IPA file for ad and anal
 
 - Bundle id: `com.frankie.adscan`
 - iOS 17 or later, iPhone, SwiftUI
-- Download: [AdScan.ipa](https://github.com/batmanut801-sketch/adscan/releases/download/ipa-1/AdScan.ipa) (unsigned, from release `ipa-1`)
+- Download: [AdScan.ipa](https://github.com/batmanut801-sketch/adscan/releases/download/1.0.7/AdScan.ipa) (unsigned, from release `1.0.7`)
 
 ## What the app does
 
@@ -34,7 +34,7 @@ AdScan is a standalone SwiftUI iPhone app that scans an IPA file for ad and anal
 
 ## Build and release
 
-The single workflow `.github/workflows/build.yml` runs on pushes to `main` and on manual dispatch. It archives the app on `macos-latest` with `xcodebuild` and `CODE_SIGNING_ALLOWED=NO`, packages `Payload` into `AdScan.ipa`, checks the bundle id and bundled data files, and publishes the GitHub release `ipa-1` with tag `ipa-1` and asset `AdScan.ipa`.
+The single workflow `.github/workflows/build.yml` runs on pushes to `main` and on manual dispatch. It archives the app on `macos-latest` with `xcodebuild` and `CODE_SIGNING_ALLOWED=NO`, packages `Payload` into `AdScan.ipa`, checks the bundle id and bundled data files, and publishes the GitHub release `1.0.7` with tag `1.0.7` and asset `AdScan.ipa`.
 
 ## Project layout
 
